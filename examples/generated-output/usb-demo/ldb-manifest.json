@@ -1,0 +1,25 @@
+{
+  "generator": "Linux Driver Bridge",
+  "generation_type": "usb_kernel_module_scaffold",
+  "module_name": "demo_usb",
+  "source_inf": "demo-usb.inf",
+  "install_section": "DemoUsb.Install.NT",
+  "device_ids": [
+    {
+      "vendor_id": "0E8D",
+      "product_id": "7650",
+      "interface": "02",
+      "hardware_id": "USB\\VID_0E8D&PID_7650&MI_02"
+    },
+    {
+      "vendor_id": "148F",
+      "product_id": "2870",
+      "interface": null,
+      "hardware_id": "USB\\VID_148F&PID_2870"
+    }
+  ],
+  "device_id_count": 2,
+  "hardware_communication_implemented": false,
+  "probe_claims_device": false,
+  "build_only": true
+}

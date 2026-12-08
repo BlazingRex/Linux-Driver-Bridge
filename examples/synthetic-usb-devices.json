@@ -1,0 +1,13 @@
+[
+  {
+    "bus": "usb",
+    "vendor_id": "148F",
+    "product_id": "2870"
+  },
+  {
+    "bus": "usb",
+    "vendor_id": "0E8D",
+    "product_id": "7650",
+    "interface": "02"
+  }
+]

@@ -1,0 +1,10 @@
+include README.md
+include CHANGELOG.md
+include RELEASE_NOTES.md
+include LICENSE
+include CONTRIBUTING.md
+include SECURITY.md
+recursive-include docs *.md
+recursive-include examples *
+recursive-include tests *.py
+recursive-include .github/workflows *.yml

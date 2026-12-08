@@ -1,0 +1,25 @@
+{
+  "generator": "Linux Driver Bridge",
+  "generation_type": "pci_kernel_module_scaffold",
+  "module_name": "demo_pci",
+  "source_inf": "demo-pci.inf",
+  "install_section": "DemoPci.Install.NT",
+  "device_ids": [
+    {
+      "vendor_id": "10EC",
+      "product_id": "8168",
+      "hardware_id": "PCI\\VEN_10EC&DEV_8168"
+    },
+    {
+      "vendor_id": "8086",
+      "product_id": "1234",
+      "hardware_id": "PCI\\VEN_8086&DEV_1234&SUBSYS_56781234",
+      "subsystem_vendor_id": "5678",
+      "subsystem_device_id": "1234"
+    }
+  ],
+  "device_id_count": 2,
+  "hardware_communication_implemented": false,
+  "probe_claims_device": false,
+  "build_only": true
+}

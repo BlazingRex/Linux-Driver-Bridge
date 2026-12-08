@@ -1,0 +1,26 @@
+[
+  {
+    "bus": "pci",
+    "vendor_id": "8086",
+    "product_id": "1234",
+    "subsystem_vendor_id": "5678",
+    "subsystem_device_id": "1234"
+  },
+  {
+    "bus": "pci",
+    "vendor_id": "8086",
+    "product_id": "1234",
+    "subsystem_vendor_id": "1111",
+    "subsystem_device_id": "2222"
+  },
+  {
+    "bus": "pci",
+    "vendor_id": "10EC",
+    "product_id": "8168"
+  },
+  {
+    "bus": "pci",
+    "vendor_id": "FFFF",
+    "product_id": "FFFF"
+  }
+]

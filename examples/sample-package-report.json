@@ -1,0 +1,38 @@
+{
+  "inf_analysis": [
+    {
+      "file": "demo-usb.inf",
+      "inf": {
+        "provider": "LDB demonstration fixture",
+        "class": "Net",
+        "models": [
+          {
+            "description": "Example USB wireless adapter",
+            "install_section": "DemoUsb.Install.NT",
+            "hardware_ids": [
+              "USB\\VID_148F&PID_2870",
+              "USB\\VID_0E8D&PID_7650&MI_02"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "file": "demo-pci.inf",
+      "inf": {
+        "provider": "LDB demonstration fixture",
+        "class": "System",
+        "models": [
+          {
+            "description": "Example PCI controller",
+            "install_section": "DemoPci.Install.NT",
+            "hardware_ids": [
+              "PCI\\VEN_8086&DEV_1234&SUBSYS_56781234",
+              "PCI\\VEN_10EC&DEV_8168"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

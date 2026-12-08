@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linux-driver-bridge"
+version = "0.6.1"
+description = "Inspect Windows driver packages and generate conservative Linux USB/PCI driver scaffolds"
+keywords = ["linux", "kernel", "drivers", "usb", "pci", "inf", "hardware"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: X11 Applications :: Qt",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{name = "Linux Driver Bridge contributors"}]
+license = "MIT"
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.6"]
+test = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "PySide6-Essentials>=6.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[project.scripts]
+ldb = "ldb.cli:main"
+ldb-gui = "ldb.gui:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,314 @@
+"""Generate conservative Linux-native USB driver scaffolds from INF reports."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+USB_ID_PATTERN = re.compile(
+    r"USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})(?:&MI_([0-9A-F]{2}))?",
+    re.IGNORECASE,
+)
+
+
+def _safe_module_name(value: str) -> str:
+    name = re.sub(r"[^a-zA-Z0-9_]", "_", value.lower())
+    name = re.sub(r"_+", "_", name).strip("_")
+    if not name:
+        raise ValueError("Could not create a valid module name.")
+    if name[0].isdigit():
+        name = f"ldb_{name}"
+    # Keep the module name comfortably below the kernel's module-name limit.
+    return name[:48].rstrip("_") or "ldb_driver"
+
+
+def _select_inf(report: dict[str, Any], inf_file: str | None) -> dict[str, Any]:
+    if not isinstance(report, dict):
+        raise ValueError("The inspection report must be a JSON object.")
+    entries = report.get("inf_analysis", [])
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("The report contains no analysed INF files.")
+    if any(not isinstance(entry, dict) for entry in entries):
+        raise ValueError("The report contains a malformed INF analysis entry.")
+    if inf_file:
+        wanted = inf_file.replace("\\", "/").casefold()
+        wanted_name = PurePosixPath(wanted).name
+        matches = []
+        for entry in entries:
+            entry_path = str(entry.get("file", "")).replace("\\", "/")
+            if (
+                entry_path.casefold() == wanted
+                or PurePosixPath(entry_path).name.casefold() == wanted_name
+            ):
+                matches.append(entry)
+        if len(matches) != 1:
+            raise ValueError(f"Could not uniquely identify INF file: {inf_file}")
+        return matches[0]
+    if len(entries) != 1:
+        raise ValueError("The report contains multiple INF files. Select one with --inf.")
+    return entries[0]
+
+
+def _inf_metadata(entry: dict[str, Any]) -> dict[str, Any]:
+    inf_data = entry.get("inf") or entry.get("metadata") or {}
+    if not isinstance(inf_data, dict):
+        raise ValueError("The selected INF entry contains malformed metadata.")
+    return inf_data
+
+
+def _models(inf_data: dict[str, Any]) -> list[dict[str, Any]]:
+    models = inf_data.get("models", [])
+    if not isinstance(models, list):
+        raise ValueError("The selected INF metadata contains an invalid models list.")
+    if any(not isinstance(model, dict) for model in models):
+        raise ValueError("The selected INF metadata contains a malformed model entry.")
+    return models
+
+
+def get_install_sections(report: dict[str, Any], inf_file: str | None = None) -> list[str]:
+    """Return unique model install-section names for an analysed INF."""
+    entry = _select_inf(report, inf_file)
+    inf_data = _inf_metadata(entry)
+    sections = {
+        str(model.get("install_section", "")).strip()
+        for model in _models(inf_data)
+        if str(model.get("install_section", "")).strip()
+    }
+    return sorted(sections, key=str.casefold)
+
+
+def _collect_usb_ids(inf_data: dict[str, Any], install_section: str) -> list[dict[str, Any]]:
+    found: dict[tuple[str, str, str | None], dict[str, Any]] = {}
+    for model in _models(inf_data):
+        if str(model.get("install_section", "")).casefold() != install_section.casefold():
+            continue
+        hardware_ids = model.get("hardware_ids", [])
+        if isinstance(hardware_ids, str):
+            hardware_ids = [hardware_ids]
+        if not isinstance(hardware_ids, list):
+            continue
+        for hardware_id in hardware_ids:
+            match = USB_ID_PATTERN.search(str(hardware_id))
+            if not match:
+                continue
+            vendor, product, interface = match.groups()
+            key = (vendor.upper(), product.upper(), interface.upper() if interface else None)
+            found[key] = {
+                "vendor_id": vendor.upper(),
+                "product_id": product.upper(),
+                "interface": interface.upper() if interface else None,
+                "hardware_id": str(hardware_id),
+            }
+    return sorted(found.values(), key=lambda item: (
+        item["vendor_id"], item["product_id"], item["interface"] or ""
+    ))
+
+
+def _render_source(module_name: str, device_ids: list[dict[str, Any]]) -> str:
+    entries = []
+    for item in device_ids:
+        vendor, product, interface = item["vendor_id"], item["product_id"], item["interface"]
+        if interface is not None:
+            entries.append(
+                f"\t{{ USB_DEVICE_INTERFACE_NUMBER(0x{vendor}, "
+                f"0x{product}, 0x{interface}) }},"
+            )
+        else:
+            entries.append(f"\t{{ USB_DEVICE(0x{vendor}, 0x{product}) }},")
+    id_table = "\n".join(entries)
+    return f'''// SPDX-License-Identifier: GPL-2.0\n// Generated by Linux Driver Bridge.\n// Conservative scaffold only: Windows driver code has NOT been converted.\n// Device protocol, transfers, firmware and functional support are not implemented.\n\n#include <linux/errno.h>\n#include <linux/module.h>\n#include <linux/usb.h>\n\n#define DRIVER_NAME "{module_name}"\n\nstatic int {module_name}_probe(struct usb_interface *interface,\n                               const struct usb_device_id *id)\n{{\n    (void)interface;\n    (void)id;\n    pr_info(DRIVER_NAME ": matching device seen; no device support implemented\\n");\n    /* Deliberately decline binding so existing drivers remain undisturbed. */\n    return -ENODEV;\n}}\n\nstatic void {module_name}_disconnect(struct usb_interface *interface)\n{{\n    (void)interface;\n}}\n\nstatic const struct usb_device_id {module_name}_id_table[] = {{\n{id_table}\n    {{ }}\n}};\nMODULE_DEVICE_TABLE(usb, {module_name}_id_table);\n\nstatic struct usb_driver {module_name}_driver = {{\n    .name = DRIVER_NAME,\n    .probe = {module_name}_probe,\n    .disconnect = {module_name}_disconnect,\n    .id_table = {module_name}_id_table,\n}};\nmodule_usb_driver({module_name}_driver);\n\nMODULE_LICENSE("GPL");\nMODULE_AUTHOR("Linux Driver Bridge");\nMODULE_DESCRIPTION("Experimental non-binding USB driver scaffold");\n'''
+
+
+def generate_usb_driver(
+    report: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    inf_file: str | None = None,
+    install_section: str,
+    module_name: str | None = None,
+) -> dict[str, Any]:
+    """Create source/build/documentation files; never load or install the module."""
+    if not install_section or not install_section.strip():
+        raise ValueError("An INF installation section must be selected.")
+    entry = _select_inf(report, inf_file)
+    inf_data = _inf_metadata(entry)
+    device_ids = _collect_usb_ids(inf_data, install_section.strip())
+    if not device_ids:
+        raise ValueError(f"No USB hardware IDs found in installation section: {install_section}")
+
+    default_name = Path(str(entry.get("file", "generated_driver.inf"))).stem
+    name = _safe_module_name(module_name or default_name)
+    destination = Path(output_dir).expanduser().resolve()
+    if destination.exists():
+        raise ValueError(f"Output directory already exists; refusing to overwrite: {destination}")
+    destination.mkdir(parents=True)
+
+    files: dict[str, str] = {
+        f"{name}.c": _render_source(name, device_ids),
+        "Makefile": f"""obj-m += {name}.o\n\nKDIR ?= /lib/modules/$(shell uname -r)/build\nPWD := $(shell pwd)\n\n.PHONY: all clean\nall:\n\t$(MAKE) -C $(KDIR) M=$(PWD) modules\n\nclean:\n\t$(MAKE) -C $(KDIR) M=$(PWD) clean\n""",
+        "README.md": f"""# {name}\n\nGenerated by Linux Driver Bridge from `{entry.get('file', 'unknown')}`.\n\n- Selected INF install section: `{install_section}`\n- USB ID entries: {len(device_ids)}\n- Kernel module scaffold: yes\n- Device communication implemented: **no**\n- Windows `.sys` code converted: **no**\n\n## Safety and status\n\nThe probe callback intentionally returns `-ENODEV`, declining to bind to a matching device. This scaffold is not a working driver and is not expected to provide device functionality. No module is installed or loaded by LDB.\n\nFor interface-specific IDs (`MI_XX`), the generated match is scoped to the USB interface number. Verify that the INF ID is associated with the intended interface before attempting any functional implementation.\n\n## Build only\n\nInstall headers for the target kernel, then run `make`. This compiles the module but does not install or load it.\n\nActual support requires hardware protocol research and implementation of the correct Linux USB operations, firmware handling (if applicable), error handling and device lifecycle.\n""",
+        "ldb-manifest.json": json.dumps({
+            "generator": "Linux Driver Bridge",
+            "generation_type": "usb_kernel_module_scaffold",
+            "module_name": name,
+            "source_inf": entry.get("file"),
+            "install_section": install_section,
+            "device_ids": device_ids,
+            "device_id_count": len(device_ids),
+            "hardware_communication_implemented": False,
+            "probe_claims_device": False,
+            "build_only": True,
+        }, indent=2) + "\n",
+    }
+    for filename, content in files.items():
+        (destination / filename).write_text(content, encoding="utf-8")
+    return {
+        "output_directory": str(destination),
+        "module_name": name,
+        "device_id_count": len(device_ids),
+        "files": list(files),
+        "status": "scaffold_generated",
+    }
+
+
+PCI_ID_PATTERN = re.compile(
+    r"PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&SUBSYS_([0-9A-F]{8}))?",
+    re.IGNORECASE,
+)
+
+
+def _collect_pci_ids(inf_data: dict[str, Any], install_section: str) -> list[dict[str, Any]]:
+    found: dict[tuple[str, str, str | None], dict[str, Any]] = {}
+    for model in _models(inf_data):
+        if str(model.get("install_section", "")).casefold() != install_section.casefold():
+            continue
+        hardware_ids = model.get("hardware_ids", [])
+        if isinstance(hardware_ids, str):
+            hardware_ids = [hardware_ids]
+        if not isinstance(hardware_ids, list):
+            continue
+        for hardware_id in hardware_ids:
+            match = PCI_ID_PATTERN.search(str(hardware_id))
+            if not match:
+                continue
+            vendor, product, subsystem = match.groups()
+            vendor, product = vendor.upper(), product.upper()
+            subsystem = subsystem.upper() if subsystem else None
+            key = (vendor, product, subsystem)
+            record = {
+                "vendor_id": vendor,
+                "product_id": product,
+                "hardware_id": str(hardware_id),
+            }
+            if subsystem:
+                record["subsystem_vendor_id"] = subsystem[:4]
+                record["subsystem_device_id"] = subsystem[4:]
+            found[key] = record
+    return [found[key] for key in sorted(found, key=lambda value: (value[0], value[1], value[2] or ""))]
+
+
+def _render_pci_source(module_name: str, device_ids: list[dict[str, Any]]) -> str:
+    entries = "\n".join(
+        (
+            f"\t{{ PCI_DEVICE_SUB(0x{item['vendor_id']}, 0x{item['product_id']}, "
+            f"0x{item['subsystem_vendor_id']}, 0x{item['subsystem_device_id']}) }},"
+            if item.get("subsystem_vendor_id") is not None
+            else f"\t{{ PCI_DEVICE(0x{item['vendor_id']}, 0x{item['product_id']}) }},"
+        )
+        for item in device_ids
+    )
+    return f'''// SPDX-License-Identifier: GPL-2.0
+// Generated by Linux Driver Bridge.
+// Conservative scaffold only: Windows driver code has NOT been converted.
+// Device registers, DMA, interrupts, firmware and functional support are not implemented.
+
+#include <linux/errno.h>
+#include <linux/module.h>
+#include <linux/pci.h>
+
+#define DRIVER_NAME "{module_name}"
+
+static int {module_name}_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+{{
+    (void)pdev;
+    (void)id;
+    pr_info(DRIVER_NAME ": matching PCI device seen; no device support implemented\\n");
+    /* Deliberately decline binding so existing drivers remain undisturbed. */
+    return -ENODEV;
+}}
+
+static void {module_name}_remove(struct pci_dev *pdev)
+{{
+    (void)pdev;
+}}
+
+static const struct pci_device_id {module_name}_id_table[] = {{
+{entries}
+    {{ 0, }}
+}};
+MODULE_DEVICE_TABLE(pci, {module_name}_id_table);
+
+static struct pci_driver {module_name}_driver = {{
+    .name = DRIVER_NAME,
+    .id_table = {module_name}_id_table,
+    .probe = {module_name}_probe,
+    .remove = {module_name}_remove,
+}};
+module_pci_driver({module_name}_driver);
+
+MODULE_LICENSE("GPL");
+MODULE_AUTHOR("Linux Driver Bridge");
+MODULE_DESCRIPTION("Experimental non-binding PCI driver scaffold");
+'''
+
+
+def generate_pci_driver(
+    report: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    inf_file: str | None = None,
+    install_section: str,
+    module_name: str | None = None,
+) -> dict[str, Any]:
+    """Generate a non-binding Linux PCI module scaffold from INF model IDs."""
+    if not install_section or not install_section.strip():
+        raise ValueError("An INF installation section must be selected.")
+    entry = _select_inf(report, inf_file)
+    inf_data = _inf_metadata(entry)
+    device_ids = _collect_pci_ids(inf_data, install_section.strip())
+    if not device_ids:
+        raise ValueError(f"No PCI hardware IDs found in installation section: {install_section}")
+    default_name = Path(str(entry.get("file", "generated_driver.inf"))).stem
+    name = _safe_module_name(module_name or default_name)
+    destination = Path(output_dir).expanduser().resolve()
+    if destination.exists():
+        raise ValueError(f"Output directory already exists; refusing to overwrite: {destination}")
+    destination.mkdir(parents=True)
+    files = {
+        f"{name}.c": _render_pci_source(name, device_ids),
+        "Makefile": f"""obj-m += {name}.o\n\nKDIR ?= /lib/modules/$(shell uname -r)/build\nPWD := $(shell pwd)\n\n.PHONY: all clean\nall:\n\t$(MAKE) -C $(KDIR) M=$(PWD) modules\n\nclean:\n\t$(MAKE) -C $(KDIR) M=$(PWD) clean\n""",
+        "README.md": f"""# {name}\n\nGenerated from `{entry.get('file', 'unknown')}` / `{install_section}`.\n\nThis is a PCI kernel-module scaffold, not a functional driver. It registers PCI IDs but the probe deliberately returns `-ENODEV` and declines binding. It does not implement register access, DMA, interrupts, firmware, or device protocols. Build with matching kernel headers using `make`; this does not install or load the module.\n""",
+        "ldb-manifest.json": json.dumps({
+            "generator": "Linux Driver Bridge",
+            "generation_type": "pci_kernel_module_scaffold",
+            "module_name": name,
+            "source_inf": entry.get("file"),
+            "install_section": install_section,
+            "device_ids": device_ids,
+            "device_id_count": len(device_ids),
+            "hardware_communication_implemented": False,
+            "probe_claims_device": False,
+            "build_only": True,
+        }, indent=2) + "\n",
+    }
+    for filename, content in files.items():
+        (destination / filename).write_text(content, encoding="utf-8")
+    return {
+        "output_directory": str(destination),
+        "module_name": name,
+        "device_id_count": len(device_ids),
+        "files": list(files),
+        "status": "scaffold_generated",
+        "bus": "pci",
+    }
