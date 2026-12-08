@@ -51,7 +51,7 @@ The optional PySide6 GUI provides hardware inventory, Linux driver analysis, INF
 
 ## Requirements
 
-- Linux; Linux Mint is a supported development environment.
+- Linux;
 - Python 3.10 or newer.
 - Optional system utilities: `pciutils`, `usbutils`, `kmod` tools such as `modinfo`, `make`, kernel headers and `7zip` for EXE archive inspection.
 - Optional GUI dependency: PySide6 Essentials.
@@ -181,9 +181,4 @@ After installation, run the included synthetic end-to-end walkthrough:
 
 It creates USB and PCI scaffold examples and performs offline ID matching. It does not access physical hardware, compile modules, install modules or load modules. See [the demo guide](docs/DEMO.md).
 
-## Portfolio notes
-
-See [the portfolio presentation guide](docs/PORTFOLIO.md) for a truthful project summary, suggested demo walkthrough and evidence checklist. The 0.6.1 release summary is in [RELEASE_NOTES.md](RELEASE_NOTES.md). Contribution and security expectations are documented in [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
-
-See [architecture notes](docs/ARCHITECTURE.md), [safety notes](docs/SAFETY.md), and [the changelog](CHANGELOG.md).
 # Linux-Driver-Bridge
