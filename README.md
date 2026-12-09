@@ -182,3 +182,6 @@ After installation, run the included synthetic end-to-end walkthrough:
 It creates USB and PCI scaffold examples and performs offline ID matching. It does not access physical hardware, compile modules, install modules or load modules. See [the demo guide](docs/DEMO.md).
 
 # Linux-Driver-Bridge
+
+
+**AI Disclosure:** AI tools were used selectively as a development aid. The project was independently developed, implemented, tested, and reviewed by me.
